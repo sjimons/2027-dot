@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2027 Dots</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --card: #12161c;
+      --border: #222933;
+      --text: #f3f5f8;
+      --muted: #8b95a5;
+      --dot-empty: #1e2530;
+      --accent: #e5ecf5;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 420px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .widget {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 18px;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 14px;
+    }
+
+    .title {
+      font-weight: 600;
+      font-size: 16px;
+    }
+
+    .meta {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(24, 1fr);
+      gap: 6px;
+    }
+
+    .dot {
+      aspect-ratio: 1;
+      border-radius: 999px;
+      background: var(--dot-empty);
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      transition: transform 0.08s ease;
+    }
+
+    .dot:hover {
+      transform: scale(1.25);
+    }
+
+    .dot.has-note {
+      box-shadow: 0 0 0 1.5px rgba(243, 245, 248, 0.72);
+    }
+
+    .dot.pinned {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+      transform: scale(1.2);
+    }
+
+    .inspect {
+      margin-top: 12px;
+      min-height: 18px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .inspect-main {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .note-box {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: none;
+      gap: 8px;
+    }
+
+    .note-box.open {
+      display: grid;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      resize: vertical;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0d1116;
+      color: var(--text);
+      padding: 9px 10px;
+      font-family: inherit;
+      font-size: 13px;
+    }
+
+    .note-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .clear-note {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .clear-note:hover {
+      color: var(--text);
+      border-color: var(--muted);
+    }
+
+    .backup-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .backup-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .backup-btn:hover {
+      color: var(--text);
+      border-color: var(--muted);
+      background: #171c24;
+    }
+
+    .backup-status {
+      min-height: 15px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="widget" id="widget">
+      <div class="top">
+        <div class="title">2027</div>
+        <div class="meta" id="leftLabel">365 dní zbývá</div>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="inspect">
+        <span class="inspect-main" id="inspectLabel"></span>
+        <span id="inspectIndex"></span>
+      </div>
+      <div class="note-box" id="noteBox">
+        <textarea id="noteInput" maxlength="500" placeholder="1. řádek = předmět, další řádky = podrobnosti..."></textarea>
+        <div class="note-actions">
+          <span>Ukládá se automaticky</span>
+          <button type="button" class="clear-note" id="clearNoteBtn">Smazat zápis</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="backup-row">
+      <button type="button" class="backup-btn" id="exportBtn">Export zálohy</button>
+      <button type="button" class="backup-btn" id="importBtn">Import zálohy</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden />
+    </div>
+    <div class="backup-status" id="backupStatus"></div>
+  </div>
+
+  <script>
+    const TOTAL = 365;
+    const STORAGE_KEY = "dots_2027_notes_v1";
+
+    const grid = document.getElementById("grid");
+    const leftLabel = document.getElementById("leftLabel");
+    const inspectLabel = document.getElementById("inspectLabel");
+    const inspectIndex = document.getElementById("inspectIndex");
+    const noteBox = document.getElementById("noteBox");
+    const noteInput = document.getElementById("noteInput");
+    const clearNoteBtn = document.getElementById("clearNoteBtn");
+    const exportBtn = document.getElementById("exportBtn");
+    const importBtn = document.getElementById("importBtn");
+    const importFile = document.getElementById("importFile");
+    const backupStatus = document.getElementById("backupStatus");
+
+    let pinnedIndex = null;
+    let hoverIndex = null;
+    let statusTimer = null;
+    let notes = loadNotes();
+
+    function loadNotes() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function saveNotes() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+      } catch {
+        // Ignoruj chybu při omezeném úložišti
+      }
+    }
+
+    function showStatus(msg) {
+      backupStatus.textContent = msg;
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => {
+        backupStatus.textContent = "";
+      }, 3000);
+    }
+
+    function getSubject(text) {
+      if (!text) return "";
+      return text.split(/\r?\n/)[0].trim();
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function lerpColor(c1, c2, t) {
+      const r = Math.round(lerp(c1[0], c2[0], t));
+      const g = Math.round(lerp(c1[1], c2[1], t));
+      const b = Math.round(lerp(c1[2], c2[2], t));
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    function yearColor(t) {
+      const winter = [91, 155, 240];       // studená modrá
+      const transition = [175, 130, 195]; // čistý přechod bez "bahna"
+      const summer = [242, 112, 89];       // teplá korálová/červeno-oranžová
+
+      if (t < 0.25) return lerpColor(winter, transition, t / 0.25);
+      if (t < 0.5)  return lerpColor(transition, summer, (t - 0.25) / 0.25);
+      if (t < 0.75) return lerpColor(summer, transition, (t - 0.5) / 0.25);
+      return lerpColor(transition, winter, (t - 0.75) / 0.25);
+    }
+
+    function dateKey(i) {
+      const d = new Date(Date.UTC(2027, 0, 1 + i));
+      return d.toISOString().slice(0, 10);
+    }
+
+    function dateFromIndex(i) {
+      const d = new Date(Date.UTC(2027, 0, 1 + i));
+      return d.toLocaleDateString("cs-CZ", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC"
+      });
+    }
+
+    function getRealProgressIndex() {
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      const start2027Utc = Date.UTC(2027, 0, 1);
+      const diffDays = Math.floor((todayUtc - start2027Utc) / 86400000);
+      if (diffDays < 0) return -1;
+      if (diffDays >= TOTAL) return TOTAL - 1;
+      return diffDays;
+    }
+
+    function renderInspect() {
+      const active = pinnedIndex !== null ? pinnedIndex : hoverIndex;
+      if (active === null) {
+        inspectLabel.textContent = "";
+        inspectIndex.textContent = "";
+        return;
+      }
+      const key = dateKey(active);
+      const rawNote = notes[key] || "";
+      const subject = getSubject(rawNote);
+      const prefix = pinnedIndex !== null ? "Připnuto: " : "";
+      inspectLabel.textContent = subject
+        ? `${prefix}${dateFromIndex(active)} — ${subject}`
+        : `${prefix}${dateFromIndex(active)}`;
+      inspectIndex.textContent = `${active + 1}/${TOTAL}`;
+    }
+
+    function renderNoteBox() {
+      if (pinnedIndex === null) {
+        noteBox.classList.remove("open");
+        return;
+      }
+      const key = dateKey(pinnedIndex);
+      noteBox.classList.add("open");
+      noteInput.value = notes[key] || "";
+    }
+
+    function render() {
+      const idx = getRealProgressIndex();
+      const completed = idx < 0 ? 0 : idx + 1;
+      const remaining = TOTAL - completed;
+      leftLabel.textContent = `${remaining} dní zbývá`;
+
+      grid.innerHTML = "";
+      for (let i = 0; i < TOTAL; i++) {
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = "dot";
+
+        const key = dateKey(i);
+        const noteText = (notes[key] || "").trim();
+        const subject = getSubject(noteText);
+        dot.title = subject
+          ? `${dateFromIndex(i)} (${i + 1}/${TOTAL}) — ${subject}`
+          : `${dateFromIndex(i)} (${i + 1}/${TOTAL})`;
+
+        if (i <= idx) {
+          dot.style.background = yearColor(i / (TOTAL - 1));
+        }
+        if (noteText) {
+          dot.classList.add("has-note");
+        }
+        if (i === pinnedIndex) {
+          dot.classList.add("pinned");
+        }
+
+        dot.addEventListener("mouseenter", () => {
+          hoverIndex = i;
+          renderInspect();
+        });
+
+        dot.addEventListener("mouseleave", () => {
+          if (hoverIndex === i) {
+            hoverIndex = null;
+            renderInspect();
+          }
+        });
+
+        dot.addEventListener("click", (e) => {
+          e.stopPropagation();
+          pinnedIndex = pinnedIndex === i ? null : i;
+          render();
+          if (pinnedIndex !== null) {
+            noteInput.focus();
+          }
+        });
+
+        grid.appendChild(dot);
+      }
+
+      renderInspect();
+      renderNoteBox();
+    }
+
+    noteInput.addEventListener("input", () => {
+      if (pinnedIndex === null) return;
+      const key = dateKey(pinnedIndex);
+      const val = noteInput.value;
+      if (val.trim()) {
+        notes[key] = val;
+      } else {
+        delete notes[key];
+      }
+      saveNotes();
+      renderInspect();
+
+      const dotEl = grid.children[pinnedIndex];
+      if (dotEl) {
+        dotEl.classList.toggle("has-note", Boolean(val.trim()));
+      }
+    });
+
+    clearNoteBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (pinnedIndex === null) return;
+      const key = dateKey(pinnedIndex);
+      delete notes[key];
+      saveNotes();
+      render();
+    });
+
+    exportBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const count = Object.keys(notes).length;
+      const blob = new Blob([JSON.stringify(notes, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "2027-denik-zaloha.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showStatus(count ? `Záloha stažena (${count} zápisů)` : "Záloha stažena (prázdná)");
+    });
+
+    importBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      importFile.click();
+    });
+
+    importFile.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("Neplatný formát");
+          }
+          notes = { ...notes, ...parsed };
+          saveNotes();
+          render();
+          showStatus("Záloha úspěšně nahrána");
+        } catch {
+          showStatus("Chyba: neplatný soubor zálohy");
+        } finally {
+          importFile.value = "";
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    noteBox.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (
+        !e.target.classList.contains("dot") &&
+        !e.target.classList.contains("backup-btn") &&
+        pinnedIndex !== null
+      ) {
+        pinnedIndex = null;
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
